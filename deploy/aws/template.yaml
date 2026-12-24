@@ -1,0 +1,135 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >
+  GuessTheBest quiz on AWS always-free services: the Ktor backend (which also serves the built Vue
+  frontend) runs on Lambda through the Lambda Web Adapter, behind a CloudFront distribution.
+  Deployed by deploy/aws/deploy.sh.
+
+Parameters:
+  CodeBucket:
+    Type: String
+    Description: S3 bucket holding the Lambda package.
+  CodeKey:
+    Type: String
+    Description: S3 key of the Lambda package.
+  CodeVersion:
+    Type: String
+    Description: S3 object version of the Lambda package (a new version triggers a code update).
+  MaxConcurrency:
+    Type: Number
+    Default: 0
+    Description: Reserved concurrency used as a cost cap; 0 leaves it unset (small accounts cannot reserve any).
+
+Conditions:
+  LimitConcurrency: !Not [!Equals [!Ref MaxConcurrency, '0']]
+
+Resources:
+  FunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+
+  FunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${AWS::StackName}
+      RetentionInDays: 7
+
+  Function:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Ref AWS::StackName
+      Description: GuessTheBest Ktor app (API + static frontend)
+      Runtime: java21
+      Architectures: [arm64]
+      Handler: run.sh
+      # More memory also means more CPU, which shortens the JVM cold start; usage stays far below the free tier.
+      MemorySize: 2048
+      Timeout: 30
+      Role: !GetAtt FunctionRole.Arn
+      ReservedConcurrentExecutions: !If [LimitConcurrency, !Ref MaxConcurrency, !Ref AWS::NoValue]
+      Code:
+        S3Bucket: !Ref CodeBucket
+        S3Key: !Ref CodeKey
+        S3ObjectVersion: !Ref CodeVersion
+      Layers:
+        - !Sub arn:${AWS::Partition}:lambda:${AWS::Region}:753240598075:layer:LambdaAdapterLayerArm64:30
+      LoggingConfig:
+        LogGroup: !Ref FunctionLogGroup
+      Environment:
+        Variables:
+          AWS_LAMBDA_EXEC_WRAPPER: /opt/bootstrap
+          AWS_LWA_PORT: '8080'
+          AWS_LWA_READINESS_CHECK_PATH: /api/health
+          DB_PATH: /tmp/guessthebest.db
+          STATIC_DIR: /var/task/static
+
+  FunctionUrl:
+    Type: AWS::Lambda::Url
+    Properties:
+      TargetFunctionArn: !GetAtt Function.Arn
+      AuthType: NONE
+
+  # A public (AuthType NONE) function URL needs both permissions; the second only applies to URL calls.
+  FunctionUrlPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref Function
+      Action: lambda:InvokeFunctionUrl
+      Principal: '*'
+      FunctionUrlAuthType: NONE
+
+  FunctionInvokeViaUrlPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref Function
+      Action: lambda:InvokeFunction
+      Principal: '*'
+      InvokedViaFunctionUrl: true
+
+  Distribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        Comment: !Ref AWS::StackName
+        HttpVersion: http2and3
+        PriceClass: PriceClass_100
+        Origins:
+          - Id: lambda
+            # https://<id>.lambda-url.<region>.on.aws/ -> <id>.lambda-url.<region>.on.aws
+            DomainName: !Select [2, !Split ['/', !GetAtt FunctionUrl.FunctionUrl]]
+            CustomOriginConfig:
+              OriginProtocolPolicy: https-only
+              OriginSSLProtocols: [TLSv1.2]
+        # Static files: cached at the edge, honouring the Cache-Control headers Ktor sets.
+        DefaultCacheBehavior:
+          TargetOriginId: lambda
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods: [GET, HEAD]
+          Compress: true
+          CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6 # Managed-CachingOptimized
+        CacheBehaviors:
+          # API: never cached; forwards query strings and the body but not the Host header,
+          # which the function URL needs to be its own.
+          - PathPattern: /api/*
+            TargetOriginId: lambda
+            ViewerProtocolPolicy: redirect-to-https
+            AllowedMethods: [GET, HEAD, OPTIONS, PUT, POST, PATCH, DELETE]
+            Compress: true
+            CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad # Managed-CachingDisabled
+            OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac # Managed-AllViewerExceptHostHeader
+
+Outputs:
+  Url:
+    Description: The app's address.
+    Value: !Sub https://${Distribution.DomainName}
+  FunctionUrl:
+    Description: Direct Lambda function URL (bypasses CloudFront; for troubleshooting).
+    Value: !GetAtt FunctionUrl.FunctionUrl

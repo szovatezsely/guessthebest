@@ -41,6 +41,10 @@ guessthebest/
 ├── tools/
 │   ├── questions-source.json     # hand-authored Hungarian questions (the source)
 │   └── build-questions.mjs       # validates + shuffles -> questions.json
+├── deploy/aws/              # free AWS deployment (Lambda + CloudFront), see below
+│   ├── template.yaml             # CloudFormation stack
+│   ├── run.sh                    # Lambda startup script
+│   └── deploy.sh                 # build + deploy
 ├── docker-compose.yml       # backend + frontend services
 └── README.md
 ```
@@ -116,6 +120,62 @@ Then open **http://localhost:5173** in your browser.
 
 Vite proxies `/api` calls to the backend automatically (see `frontend/vite.config.js`),
 so no extra CORS configuration is needed during development.
+
+---
+
+## Deploying to AWS (free tier)
+
+`deploy/aws/` deploys the app to AWS services that have a permanent free allowance, so
+occasional personal use costs nothing:
+
+- **Lambda** runs the unchanged Ktor server through the
+  [AWS Lambda Web Adapter](https://github.com/awslabs/aws-lambda-web-adapter) layer. The same
+  function also serves the built frontend, so there is a single package to deploy.
+- A **Lambda function URL** gives the function an HTTPS endpoint, and **CloudFront** sits in front
+  of it: `/api/*` is never cached, the static files are cached at the edge. The app's address is
+  the distribution's `https://<id>.cloudfront.net`.
+- The SQLite database is rebuilt from `questions.json` in `/tmp` on every cold start (the data is
+  read-only, so nothing is lost).
+
+The free allowances are 1M requests and 400,000 GB-seconds a month for Lambda, and 1 TB and 10M
+requests a month for CloudFront. The one paid piece is the S3 bucket that holds the deploy
+package (at most three versions of ~30 MB: a few cents a year).
+
+The first request after a quiet period takes a few seconds while the JVM starts; later ones are fast.
+
+### Deploy
+
+Requires **Docker**, **zip**, and the **AWS CLI v2**, signed in to the account to deploy to.
+
+```bash
+AWS_PROFILE=<your-profile> ./deploy/aws/deploy.sh
+```
+
+The script builds the backend and frontend with the Dockerfiles' build stages, packs them into
+`deploy/aws/build/lambda.zip`, uploads it to a versioned S3 bucket
+(`guessthebest-deploy-<account>-<region>`, created on first run), and deploys the CloudFormation
+stack. It prints the app's URL at the end; a new CloudFront distribution can take a few minutes to
+start answering. Run the same command again to deploy changes.
+
+Optional settings (environment variables): `AWS_REGION` (default `eu-central-1`), `STACK_NAME`
+(default `guessthebest`), and `AWS_CLI` (default `aws`; profiles that sign in with `aws login`
+need AWS CLI 2.32 or newer). `./deploy/aws/deploy.sh --build-only` only builds the package.
+
+### Remove
+
+```bash
+aws cloudformation delete-stack --stack-name guessthebest
+```
+
+Then empty and delete the `guessthebest-deploy-…` bucket in the S3 console.
+
+### Backend settings
+
+| Variable | Default | Used for |
+| -------- | ------- | -------- |
+| `DB_PATH` | `guessthebest.db` (working directory) | SQLite file location; Lambda uses `/tmp/guessthebest.db` |
+| `STATIC_DIR` | unset | Directory of the built frontend to serve; set only on Lambda (nginx serves it in Docker) |
+| `CORS_ALLOWED_HOSTS` | unset (CORS off) | Comma-separated extra origins allowed to call the API, e.g. `localhost:5173` |
 
 ---
 

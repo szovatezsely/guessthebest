@@ -16,11 +16,12 @@ data class SeedQuestion(
 )
 
 /**
- * Owns the SQLite connection and schema. The database file (guessthebest.db) is created in the
- * working directory on first run and seeded from resources/questions.json if empty.
+ * Owns the SQLite connection and schema. The database file is created on first run and seeded from
+ * resources/questions.json if empty. It defaults to guessthebest.db in the working directory;
+ * DB_PATH overrides it (AWS Lambda can only write to /tmp).
  */
 object Database {
-    private const val URL = "jdbc:sqlite:guessthebest.db"
+    private val URL = "jdbc:sqlite:" + (System.getenv("DB_PATH") ?: "guessthebest.db")
 
     fun connection(): Connection = DriverManager.getConnection(URL)
 

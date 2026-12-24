@@ -4,6 +4,7 @@ import io.ktor.http.*
 import io.ktor.serialization.kotlinx.json.*
 import io.ktor.server.application.*
 import io.ktor.server.engine.*
+import io.ktor.server.http.content.*
 import io.ktor.server.netty.*
 import io.ktor.server.plugins.calllogging.*
 import io.ktor.server.plugins.contentnegotiation.*
@@ -13,6 +14,7 @@ import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import kotlinx.serialization.json.Json
+import java.io.File
 
 fun main() {
     Database.init()
@@ -23,11 +25,16 @@ fun Application.module() {
     install(ContentNegotiation) {
         json(Json { prettyPrint = true; ignoreUnknownKeys = true })
     }
-    install(CORS) {
-        anyHost() // dev only; tighten before production
-        allowHeader(HttpHeaders.ContentType)
-        allowMethod(HttpMethod.Get)
-        allowMethod(HttpMethod.Post)
+    // The app and the API share one origin everywhere (Vite proxy, nginx, CloudFront), so CORS is
+    // only needed for extra origins listed in CORS_ALLOWED_HOSTS, e.g. "localhost:5173,example.com".
+    val corsHosts = System.getenv("CORS_ALLOWED_HOSTS")?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
+    if (corsHosts.isNotEmpty()) {
+        install(CORS) {
+            corsHosts.forEach { allowHost(it, schemes = listOf("http", "https")) }
+            allowHeader(HttpHeaders.ContentType)
+            allowMethod(HttpMethod.Get)
+            allowMethod(HttpMethod.Post)
+        }
     }
     install(CallLogging)
     install(StatusPages) {
@@ -89,6 +96,22 @@ fun Application.module() {
                 return@post
             }
             call.respond(result)
+        }
+
+        // The AWS Lambda package also serves the built frontend (STATIC_DIR); in Docker nginx does it.
+        // Vite's hashed files under assets/ never change, so they can be cached for a year; everything
+        // else (index.html, the SPA fallback) is revalidated so a new deploy shows up immediately.
+        System.getenv("STATIC_DIR")?.let { dir ->
+            staticFiles("/", File(dir)) {
+                default("index.html")
+                cacheControl { file ->
+                    if (file.parentFile?.name == "assets") {
+                        listOf(CacheControl.MaxAge(maxAgeSeconds = 31_536_000, visibility = CacheControl.Visibility.Public))
+                    } else {
+                        listOf(CacheControl.NoCache(null))
+                    }
+                }
+            }
         }
     }
 }

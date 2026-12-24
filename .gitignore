@@ -31,3 +31,6 @@ Thumbs.db
 
 # ---- Claude ----
 .claude/
+
+# ---- AWS deploy (deploy/aws/deploy.sh output) ----
+deploy/aws/build/
