@@ -6,6 +6,7 @@ import io.ktor.server.application.*
 import io.ktor.server.engine.*
 import io.ktor.server.http.content.*
 import io.ktor.server.netty.*
+import io.ktor.server.plugins.*
 import io.ktor.server.plugins.calllogging.*
 import io.ktor.server.plugins.contentnegotiation.*
 import io.ktor.server.plugins.cors.routing.*
@@ -23,7 +24,7 @@ fun main() {
 
 fun Application.module() {
     install(ContentNegotiation) {
-        json(Json { prettyPrint = true; ignoreUnknownKeys = true })
+        json(Json { prettyPrint = true; ignoreUnknownKeys = true; encodeDefaults = true })
     }
     // The app and the API share one origin everywhere (Vite proxy, nginx, CloudFront), so CORS is
     // only needed for extra origins listed in CORS_ALLOWED_HOSTS, e.g. "localhost:5173,example.com".
@@ -36,8 +37,17 @@ fun Application.module() {
             allowMethod(HttpMethod.Post)
         }
     }
-    install(CallLogging)
+    install(CallLogging) {
+        // Devices in a multi-device game poll their room every second; logging each poll would drown the rest.
+        filter { call -> !(call.request.httpMethod == HttpMethod.Get && call.request.path().startsWith("/api/rooms/")) }
+    }
     install(StatusPages) {
+        exception<RoomException> { call, cause ->
+            call.respond(HttpStatusCode.fromValue(cause.status), mapOf("error" to cause.message))
+        }
+        exception<BadRequestException> { call, _ ->
+            call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Hibás kérés."))
+        }
         exception<Throwable> { call, cause ->
             call.respond(HttpStatusCode.InternalServerError, mapOf("error" to (cause.message ?: "internal error")))
         }
@@ -45,7 +55,41 @@ fun Application.module() {
 
     val repo = QuestionRepository()
 
+    // Rooms of multi-device games: in DynamoDB on AWS Lambda (ROOMS_TABLE), in memory otherwise.
+    // Created on first use, so the single-device game never pays for the AWS SDK's start-up.
+    val rooms by lazy {
+        val store = System.getenv("ROOMS_TABLE")?.takeIf { it.isNotBlank() }?.let(::DynamoRoomStore) ?: InMemoryRoomStore()
+        RoomService(store, repo)
+    }
+
     routing {
+        route("/api/rooms") {
+            // POST /api/rooms  body: { "name": "Anna" } -> the host's identity and the new room
+            post {
+                call.respond(rooms.create(call.receive<JoinRequest>().name))
+            }
+
+            // GET /api/rooms/{code}?since=<version> -> the room, or 204 if it hasn't changed since that version
+            get("/{code}") {
+                val room = rooms.get(call.parameters["code"].orEmpty())
+                if (call.request.queryParameters["since"]?.toLongOrNull() == room.version) {
+                    call.respond(HttpStatusCode.NoContent)
+                } else {
+                    call.respond(room)
+                }
+            }
+
+            // POST /api/rooms/{code}/join  body: { "name": "Béla" }
+            post("/{code}/join") {
+                call.respond(rooms.join(call.parameters["code"].orEmpty(), call.receive<JoinRequest>().name))
+            }
+
+            // POST /api/rooms/{code}/actions  body: { "token": "...", "type": "pick", "cellIndex": 7 }
+            post("/{code}/actions") {
+                call.respond(rooms.act(call.parameters["code"].orEmpty(), call.receive<ActionRequest>()))
+            }
+        }
+
         get("/api/health") {
             call.respond(mapOf("status" to "ok"))
         }

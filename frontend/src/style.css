@@ -68,24 +68,20 @@ button {
   max-width: 1080px;
 }
 
-.brand {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  justify-content: center;
-  margin-bottom: 22px;
+/* The game's name, on every screen */
+.app-title {
+  font-size: 44px;
+  text-align: center;
+  margin-bottom: 18px;
 }
-.brand-dot {
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  background: var(--color-primary);
+/* A screen's own heading: the same look, smaller */
+.subtitle {
+  font-size: 28px;
+  margin-bottom: 12px;
 }
-.brand-name {
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  font-variant-caps: small-caps;
-  color: var(--color-darkgray);
+.app-title .accent,
+.subtitle .accent {
+  color: var(--color-main);
 }
 
 .card {
@@ -134,13 +130,6 @@ button {
 /* ---- Setup ---- */
 .setup {
   text-align: center;
-}
-.setup h1 {
-  font-size: 44px;
-  margin-bottom: 12px;
-}
-.setup .accent {
-  color: var(--color-main);
 }
 .setup p {
   color: var(--color-gray);
@@ -573,10 +562,6 @@ button {
 .result {
   text-align: center;
 }
-.result h2 {
-  font-size: 32px;
-  margin-bottom: 6px;
-}
 .winner {
   color: var(--color-main);
   font-weight: 700;
@@ -624,10 +609,437 @@ button {
   margin-top: 16px;
 }
 
+/* ---- Shared bits for the mode select and multi-device screens ---- */
+.btn-primary:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  background: var(--color-main);
+}
+.btn-ghost.small {
+  padding: 7px 16px;
+  font-size: 14px;
+}
+.btn-link {
+  display: block;
+  margin: 18px auto 0;
+  background: none;
+  border: none;
+  color: var(--color-gray);
+  font-size: 15px;
+  font-weight: 600;
+  padding: 6px 10px;
+}
+.btn-link:hover {
+  color: var(--color-main);
+}
+.setup .notice {
+  color: var(--color-dark-green);
+  background: var(--color-light-green);
+  border-radius: 10px;
+  padding: 10px 14px;
+  font-size: 15px;
+  max-width: 420px;
+}
+.setup .error {
+  color: var(--color-error);
+  font-size: 15px;
+  margin: 0 auto 16px;
+}
+.dots::after {
+  content: '';
+  display: inline-block;
+  width: 1.2em;
+  text-align: left;
+  animation: dots 1.4s steps(4, end) infinite;
+}
+@keyframes dots {
+  0% { content: ''; }
+  25% { content: '.'; }
+  50% { content: '..'; }
+  75% { content: '...'; }
+}
+
+/* Mode & host/join choice cards */
+.choice-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 440px;
+  margin: 0 auto;
+}
+.choice {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  text-align: left;
+  background: var(--color-white);
+  border: 2px solid var(--color-offwhite);
+  border-radius: var(--radius);
+  padding: 16px 18px;
+  transition: border-color 0.12s ease, transform 0.05s ease, background 0.12s ease;
+}
+.choice:hover {
+  border-color: var(--color-main);
+  background: var(--color-light-green);
+}
+.choice:active {
+  transform: translateY(1px);
+}
+.choice-icon {
+  font-size: 30px;
+  line-height: 1;
+}
+.choice-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.choice-text strong {
+  font-size: 18px;
+  color: var(--color-darkgray);
+}
+.choice-text small {
+  font-size: 14px;
+  color: var(--color-gray);
+}
+
+/* Host / join form */
+.entry-form {
+  max-width: 380px;
+  margin: 0 auto;
+}
+.entry-form .subtitle {
+  margin-bottom: 22px;
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  text-align: left;
+  margin-bottom: 14px;
+}
+.field-label {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-darkgray);
+}
+.code-input {
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+  text-align: center;
+}
+.setup .field-hint {
+  font-size: 14px;
+  margin: -4px auto 20px;
+}
+
+/* Lobby */
+.room-code {
+  font-family: var(--font-serif);
+  font-size: 38px;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  color: var(--color-dark-green);
+  background: var(--color-light-green);
+  border-radius: var(--radius);
+  padding: 6px 0 6px 0.18em;
+  max-width: 230px;
+  margin: 0 auto 14px;
+}
+.share-room {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+.lobby-sub {
+  font-size: 18px;
+  margin: 28px 0 12px;
+  color: var(--color-darkgray);
+}
+.lobby-players {
+  list-style: none;
+  padding: 0;
+  margin: 0 auto 24px;
+  max-width: 380px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.lobby-player {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: var(--color-lightgray);
+  text-align: left;
+}
+.lobby-player.me {
+  background: var(--color-light-green);
+}
+.lobby-name {
+  flex: 1;
+  font-weight: 600;
+}
+.lobby-player .icon-btn {
+  width: 28px;
+  height: 28px;
+  font-size: 12px;
+}
+.setup .lobby-hint {
+  font-size: 14px;
+  margin: 12px auto 0;
+}
+.tag {
+  font-size: 12px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--color-white);
+  color: var(--color-gray);
+}
+.tag.me {
+  background: var(--color-main);
+  color: var(--color-white);
+}
+.setup .lobby-wait,
+.result .lobby-wait {
+  color: var(--color-dark-green);
+  font-weight: 600;
+  font-size: 16px;
+  margin: 0 auto;
+}
+
+/* Board header: whose turn it is, and the icon key */
+.quiz-board {
+  min-width: 0;
+}
+.board-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+  min-height: 32px;
+}
+.board-bar.small-only {
+  display: none;
+}
+.turn-chip {
+  display: inline-block;
+  font-weight: 600;
+  font-size: 15px;
+  color: var(--color-darkgray);
+  background: var(--color-white);
+  box-shadow: var(--shadow);
+  border-radius: 999px;
+  padding: 6px 14px;
+}
+.turn-chip.mine {
+  background: var(--color-main);
+  color: var(--color-white);
+}
+
+.legend {
+  position: relative;
+  display: none;
+}
+.legend-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 2px solid var(--color-main);
+  background: var(--color-white);
+  color: var(--color-main);
+  font-family: var(--font-serif);
+  font-weight: 700;
+  font-size: 16px;
+  font-style: italic;
+  line-height: 1;
+}
+.legend-btn[aria-expanded='true'] {
+  background: var(--color-main);
+  color: var(--color-white);
+}
+.legend-pop {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  z-index: 40;
+  width: min(290px, calc(100vw - 32px));
+  max-height: 65vh;
+  overflow-y: auto;
+  background: var(--color-white);
+  border-radius: 12px;
+  box-shadow: 0 16px 40px rgba(0, 46, 29, 0.22);
+  padding: 12px 14px;
+}
+.legend-title {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--color-gray);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.legend-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 14px;
+  color: var(--color-darkgray);
+}
+.legend-list li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.legend-icon {
+  width: 24px;
+  text-align: center;
+  font-size: 18px;
+}
+
+.cell-icon {
+  display: none;
+  line-height: 1;
+}
+.cell.picked {
+  outline: 3px solid var(--color-main);
+  outline-offset: 2px;
+}
+
+.lb-tag {
+  font-weight: 500;
+  font-size: 13px;
+  color: var(--color-gray);
+}
+.lb-row.inactive {
+  opacity: 0.55;
+}
+
+/* Watching another player's turn */
+.watch-note {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  color: var(--color-gray);
+  font-weight: 600;
+}
+.q-feedback .watch-note {
+  justify-content: flex-end;
+  flex: 1;
+}
+.answers.watching .answer:disabled:not(.correct):not(.wrong):not(.dim) {
+  opacity: 0.85;
+}
+
+/* Room code, invite link and exit, above the game */
+.room-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+.room-bar .share-room {
+  display: contents;
+}
+.room-bar-code {
+  color: var(--color-gray);
+  font-size: 15px;
+}
+.room-bar-code strong {
+  color: var(--color-dark-green);
+  letter-spacing: 0.08em;
+}
+.room-bar-exit {
+  margin-left: auto;
+}
+
+/* Host commands for someone else's turn, below the game */
+.room-footer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 22px;
+}
+.room-footer-label {
+  color: var(--color-gray);
+  font-size: 15px;
+}
+.result-note {
+  color: var(--color-gray);
+  font-size: 15px;
+  margin: -12px 0 22px;
+}
+.result-host {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+.result-actions {
+  flex-wrap: wrap;
+  align-items: center;
+}
+.offline {
+  text-align: center;
+  color: var(--color-medium);
+  font-weight: 600;
+  font-size: 15px;
+  margin-top: 12px;
+}
+
 /* ---- Responsive ---- */
 @media (max-width: 860px) {
   .game-layout {
     grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 600px) {
+  #app {
+    padding: 18px 12px;
+  }
+  .board-bar.small-only {
+    display: flex;
+  }
+  .legend {
+    display: block;
+  }
+  .cell-cat {
+    display: none;
+  }
+  .cell-icon {
+    display: block;
+    font-size: clamp(18px, 6.2vw, 30px);
+  }
+  .cell {
+    gap: 4px;
+  }
+  .cell-done-by {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .turn-chip {
+    font-size: 14px;
+    padding: 5px 12px;
+  }
+  .room-code {
+    font-size: 32px;
   }
 }
 @media (max-width: 560px) {
@@ -635,10 +1047,15 @@ button {
     gap: 8px;
   }
   .cell {
-    padding: 5px;
+    padding: 4px;
+    border-radius: 9px;
+    border-top-width: 3px;
   }
-  .cell-cat {
-    font-size: 11px;
+  .cell-check {
+    font-size: 22px;
+  }
+  .cell-done-by {
+    font-size: 10px;
   }
   .cell-diff,
   .cell-points {
@@ -653,8 +1070,12 @@ button {
   .q-text {
     font-size: 20px;
   }
-  .setup h1 {
+  .app-title {
     font-size: 34px;
+    margin-bottom: 14px;
+  }
+  .subtitle {
+    font-size: 24px;
   }
   .card {
     padding: 26px;

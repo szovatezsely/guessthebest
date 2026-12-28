@@ -1,11 +1,17 @@
 # GuessTheBest — Quiz Game
 
-A Hungarian quiz **board game** for 1–10 players sharing one device. A 5×5 grid of
-cards each shows a topic and difficulty; pick one, confirm, and answer the revealed
-question (four options, one correct). All questions and answers are in **Hungarian**.
+A Hungarian quiz **board game** for 1–10 players. A 5×5 grid of cards each shows a topic
+and difficulty; pick one, confirm, and answer the revealed question (four options, one
+correct). All questions, answers and the UI are in **Hungarian**.
 
-- **Backend:** Kotlin + [Ktor](https://ktor.io/), backed by SQLite (plain JDBC). Stateless —
-  it serves the question pool; the browser holds the game state.
+Two ways to play:
+
+- **One device** (*Egy eszköz*): everyone shares one phone or computer and takes turns.
+- **Multiple devices** (*Több eszköz*): one player hosts a room, the others join with a
+  4-letter code or an invite link, and everyone sees the same game on their own screen.
+
+- **Backend:** Kotlin + [Ktor](https://ktor.io/), backed by SQLite (plain JDBC). It serves the
+  question pool, and keeps the state of multi-device rooms (in memory, or in DynamoDB on AWS).
 - **Frontend:** [Vue 3](https://vuejs.org/) + [Vite](https://vitejs.dev/), served by nginx in Docker.
 
 The fastest way to run it is [with Docker](#running-with-docker-recommended).
@@ -23,25 +29,33 @@ guessthebest/
 │   │   ├── Application.kt        # entry point + routes
 │   │   ├── Database.kt           # SQLite schema + seed loading
 │   │   ├── QuestionRepository.kt # queries (meta, draw, answer check)
-│   │   └── Models.kt             # API DTOs
+│   │   ├── Models.kt             # API DTOs
+│   │   ├── Rooms.kt              # multi-device room model, API shapes, in-memory store
+│   │   ├── RoomService.kt        # multi-device game rules (turns, scoring, host commands)
+│   │   └── DynamoRoomStore.kt    # room store used on AWS Lambda
+│   ├── src/test/kotlin/…         # RoomService tests
 │   ├── src/main/resources/
 │   │   ├── questions.json        # seed set loaded at startup (generated, see tools/)
 │   │   └── logback.xml
 │   └── Dockerfile           # multi-stage build (JDK build -> JRE runtime)
 ├── frontend/                # Vue 3 + Vite client
 │   ├── src/
-│   │   ├── App.vue               # game orchestration + state
-│   │   ├── api.js                # backend calls
+│   │   ├── App.vue               # mode choice: one device or multiple devices
+│   │   ├── api.js                # question calls (one-device game)
+│   │   ├── rooms.js              # room calls + this device's room session (multi-device game)
 │   │   ├── game.js               # rules: points, board build, standings
+│   │   ├── categories.js         # topic icons for small screens
 │   │   ├── style.css             # styling
-│   │   └── components/           # PlayerSetup, QuizGrid, ConfirmModal,
-│   │                             #   QuestionModal, Leaderboard, RankingBar, ResultScreen
+│   │   └── components/           # SingleGame (one device), MultiGame + MultiEntry + Lobby
+│   │                             #   (multiple devices), and the shared QuizGrid,
+│   │                             #   CategoryLegend, ConfirmModal, QuestionModal,
+│   │                             #   Leaderboard, RankingBar, ResultScreen, …
 │   ├── nginx.conf           # serves the SPA + reverse-proxies /api -> backend
 │   └── Dockerfile           # multi-stage build (Vite build -> nginx)
 ├── tools/
 │   ├── questions-source.json     # hand-authored Hungarian questions (the source)
 │   └── build-questions.mjs       # validates + shuffles -> questions.json
-├── deploy/aws/              # free AWS deployment (Lambda + CloudFront), see below
+├── deploy/aws/              # free AWS deployment (Lambda + CloudFront + DynamoDB), see below
 │   ├── template.yaml             # CloudFormation stack
 │   ├── run.sh                    # Lambda startup script
 │   └── deploy.sh                 # build + deploy
@@ -136,10 +150,19 @@ occasional personal use costs nothing:
   the distribution's `https://<id>.cloudfront.net`.
 - The SQLite database is rebuilt from `questions.json` in `/tmp` on every cold start (the data is
   read-only, so nothing is lost).
+- Multi-device rooms live in a **DynamoDB** table with *provisioned* capacity (5 read and 5 write
+  units by default: a poll reads under half a unit, and polls reaching the same function instance
+  within 0.6 s share one read). Rooms are deleted by TTL 12 hours after their last move.
 
-The free allowances are 1M requests and 400,000 GB-seconds a month for Lambda, and 1 TB and 10M
-requests a month for CloudFront. The one paid piece is the S3 bucket that holds the deploy
-package (at most three versions of ~30 MB: a few cents a year).
+The free allowances are 1M requests and 400,000 GB-seconds a month for Lambda, 1 TB and 10M
+requests a month for CloudFront, and 25 GB plus 25 read and 25 write capacity units for
+DynamoDB. The DynamoDB allowance covers **provisioned** tables only (on-demand tables are billed
+per request) and is shared by all of the account's tables in every region; the deploy script
+adds up the others' capacity and stops if this stack would go past it. The one paid piece is the
+S3 bucket that holds the deploy package (at most three versions of ~35 MB: a few cents a year).
+
+Every device in a multi-device game polls the room once a second, so a one-hour game of five
+players makes about 18,000 requests, well within the allowances above.
 
 The first request after a quiet period takes a few seconds while the JVM starts; later ones are fast.
 
@@ -158,8 +181,9 @@ stack. It prints the app's URL at the end; a new CloudFront distribution can tak
 start answering. Run the same command again to deploy changes.
 
 Optional settings (environment variables): `AWS_REGION` (default `eu-central-1`), `STACK_NAME`
-(default `guessthebest`), and `AWS_CLI` (default `aws`; profiles that sign in with `aws login`
-need AWS CLI 2.32 or newer). `./deploy/aws/deploy.sh --build-only` only builds the package.
+(default `guessthebest`), `AWS_CLI` (default `aws`; profiles that sign in with `aws login`
+need AWS CLI 2.32 or newer), and `ROOMS_RCU` / `ROOMS_WCU` (rooms table capacity, default 5 / 5).
+`./deploy/aws/deploy.sh --build-only` only builds the package.
 
 ### Remove
 
@@ -176,6 +200,8 @@ Then empty and delete the `guessthebest-deploy-…` bucket in the S3 console.
 | `DB_PATH` | `guessthebest.db` (working directory) | SQLite file location; Lambda uses `/tmp/guessthebest.db` |
 | `STATIC_DIR` | unset | Directory of the built frontend to serve; set only on Lambda (nginx serves it in Docker) |
 | `CORS_ALLOWED_HOSTS` | unset (CORS off) | Comma-separated extra origins allowed to call the API, e.g. `localhost:5173` |
+| `ROOMS_TABLE` | unset (rooms in memory) | DynamoDB table for multi-device rooms; needed when several server instances run, as on Lambda |
+| `DYNAMODB_ENDPOINT` | AWS | DynamoDB endpoint override, e.g. a DynamoDB Local container for testing |
 
 ---
 
@@ -191,6 +217,20 @@ Then empty and delete the `guessthebest-deploy-…` bucket in the S3 console.
 
 > The correct answer is never sent to the client alongside the questions — validation
 > always happens server-side via the `POST .../answer` endpoint.
+
+### Multi-device rooms
+
+| Method | Path | Description |
+| ------ | ---- | ----------- |
+| `POST` | `/api/rooms` | Open a room. Body: `{ "name": "Kovács Anna" }`. Response: `{ playerId, token, room }`; the creator is the host. |
+| `POST` | `/api/rooms/{code}/join` | Join a room, also mid-game (the newcomer goes last in the turn order). Same body and response. Joining with the name of a player who left returns that player's seat. |
+| `GET`  | `/api/rooms/{code}?since=<version>` | The room (players, board, whose turn, the current question without its answer); `204` if unchanged since `version`. |
+| `POST` | `/api/rooms/{code}/actions` | A move. Body: `{ "token", "type", … }` with `type` one of `pick` (`cellIndex`), `cancel`, `confirm`, `answer` (`answerIndex`), `next`; host only: `start`, `skip`, `remove` (`playerId`), `replay`; anyone: `leave`. Returns the room. |
+
+A name can be anything from 1 to 20 characters, as long as nobody else in the room uses it
+(case-insensitive). Errors come back as
+`{ "error": "<Hungarian message>" }`. The token identifies a player's device and is never
+included in the room.
 
 ### Example
 
@@ -247,9 +287,11 @@ delete `backend/guessthebest.db` and restart the backend.
 
 ## Gameplay
 
-A hot-seat board game for **1–10 players** on one device.
+A board game for **1–10 players**, either hot-seat on one device or on everyone's own device.
 
-1. **Setup** — add players and name them.
+1. **Setup** — choose a mode. *One device:* add players and name them. *Multiple devices:* the
+   host opens a room and shares its code or link; everyone joins with their own name and the host
+   starts the game (at least 2 players). Late arrivals can join any time and go last in the order.
 2. **The board** — a 5×5 grid (25 cards). Each card shows only a **topic** and a
    **difficulty** (and its point value). The difficulty is colour-coded on the card's
    top edge: green = könnyű, amber = közepes, red = nehéz.
@@ -265,5 +307,17 @@ A hot-seat board game for **1–10 players** on one device.
 8. **End** — after all **25 cards** are answered correctly, the final leaderboard is
    shown with the winner, plus options to replay (same players) or start with new ones.
 
-The browser owns all game state (players, scores, turns, the board, and which question
-ids have been used); the backend just serves questions and verifies answers.
+On small screens (600 px wide or less) the cards show a topic **icon** instead of its name, so
+the whole board fits; the **i** button above the board lists which icon is which topic.
+
+In a **multi-device** game only the player whose turn it is can pick and answer; the others
+watch the same card, question and result on their screens. The host can skip the turn of a
+player who doesn't respond, or remove them; if the host leaves, the next player becomes host.
+If players leave until only one is left, the game ends. A device that loses its connection,
+reloads, or opens the site again (in the same browser) goes straight back into its room. A player
+who left (or was removed) and joins again under the same name gets their seat back: the same place
+in the turn order, their points and the cards they claimed.
+
+In the one-device game the browser owns all game state and the backend just serves questions
+and verifies answers. In a multi-device game the server owns the room's state and every device
+polls it once a second (less often in the lobby and on the result screen).

@@ -24,7 +24,7 @@ function start() {
 
 <template>
   <div class="card setup">
-    <h1>Kvíz<span class="accent">rács</span></h1>
+    <h2 class="subtitle">Egy <span class="accent">eszköz</span></h2>
     <p>
       5×5 mező, mindegyiken egy téma és nehézség. Adj hozzá 1–10 játékost, majd
       kattints egy mezőre! A helyes válasz pontot ér (könnyű 1, közepes 2, nehéz 3),

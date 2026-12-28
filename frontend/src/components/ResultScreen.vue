@@ -4,6 +4,7 @@ import { standings } from '../game.js'
 
 const props = defineProps({
   players: { type: Array, required: true },
+  note: { type: String, default: null }, // e.g. why the game ended early
 })
 
 defineEmits(['replay', 'newgame'])
@@ -22,8 +23,9 @@ const medals = { 1: '🥇', 2: '🥈', 3: '🥉' }
 
 <template>
   <div class="card result">
-    <h2>Vége a játéknak!</h2>
+    <h2 class="subtitle">Vége a <span class="accent">játéknak!</span></h2>
     <p class="winner">{{ winnerText }}</p>
+    <p v-if="note" class="result-note">{{ note }}</p>
 
     <ul class="result-list">
       <li
@@ -39,8 +41,10 @@ const medals = { 1: '🥇', 2: '🥈', 3: '🥉' }
     </ul>
 
     <div class="result-actions">
-      <button class="btn-primary" @click="$emit('replay')">Újra (ugyanazok)</button>
-      <button class="btn-ghost" @click="$emit('newgame')">Új játékosok</button>
+      <slot name="actions">
+        <button class="btn-primary" @click="$emit('replay')">Újra (ugyanazok)</button>
+        <button class="btn-ghost" @click="$emit('newgame')">Új játékosok</button>
+      </slot>
     </div>
   </div>
 </template>

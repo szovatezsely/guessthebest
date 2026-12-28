@@ -24,6 +24,16 @@ dependencies {
     implementation("org.xerial:sqlite-jdbc:3.47.1.0")
     implementation("ch.qos.logback:logback-classic:1.5.12")
 
+    // DynamoDB room store for multi-device games on AWS Lambda. The lightweight URL-connection
+    // HTTP client replaces the default Netty/Apache ones to keep the package and cold start small.
+    implementation(platform("software.amazon.awssdk:bom:2.61.7"))
+    implementation("software.amazon.awssdk:dynamodb") {
+        exclude(group = "software.amazon.awssdk", module = "netty-nio-client")
+        exclude(group = "software.amazon.awssdk", module = "apache-client")
+        exclude(group = "software.amazon.awssdk", module = "apache5-client")
+    }
+    implementation("software.amazon.awssdk:url-connection-client")
+
     testImplementation(kotlin("test"))
     testImplementation("io.ktor:ktor-server-test-host:$ktorVersion")
 }

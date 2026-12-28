@@ -10,6 +10,10 @@
 #   AWS_REGION    region to deploy to (default: eu-central-1)
 #   STACK_NAME    CloudFormation stack and Lambda function name (default: guessthebest)
 #   AWS_CLI       AWS CLI command (default: aws), e.g. "mise x aqua:aws/aws-cli -- aws"
+#   ROOMS_RCU     read capacity of the rooms table (default: 5)
+#   ROOMS_WCU     write capacity of the rooms table (default: 5)
+#                 The free tier covers 25 RCU + 25 WCU summed over every provisioned DynamoDB table
+#                 in the account; the deploy stops if this stack would push the total past that.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -17,6 +21,8 @@ HERE="$ROOT/deploy/aws"
 BUILD="$HERE/build"
 STACK_NAME="${STACK_NAME:-guessthebest}"
 REGION="${AWS_REGION:-eu-central-1}"
+ROOMS_RCU="${ROOMS_RCU:-5}"
+ROOMS_WCU="${ROOMS_WCU:-5}"
 read -r -a AWS_CMD <<< "${AWS_CLI:-aws}"
 
 aws_() { "${AWS_CMD[@]}" --region "$REGION" "$@"; }
@@ -63,6 +69,8 @@ deploy() {
       '{"Rules":[{"ID":"keep-recent-packages","Status":"Enabled","Filter":{},"NoncurrentVersionExpiration":{"NoncurrentDays":1,"NewerNoncurrentVersions":2}}]}'
   fi
 
+  check_dynamodb_free_tier
+
   echo "==> Uploading the package"
   version="$(aws_ s3api put-object --bucket "$bucket" --key lambda.zip --body "$BUILD/lambda.zip" --query VersionId --output text)"
 
@@ -78,12 +86,36 @@ deploy() {
     --template-file "$HERE/template.yaml" \
     --capabilities CAPABILITY_IAM \
     --no-fail-on-empty-changeset \
-    --parameter-overrides "CodeBucket=$bucket" "CodeKey=lambda.zip" "CodeVersion=$version" "MaxConcurrency=$concurrency"
+    --parameter-overrides "CodeBucket=$bucket" "CodeKey=lambda.zip" "CodeVersion=$version" "MaxConcurrency=$concurrency" \
+      "RoomsReadCapacity=$ROOMS_RCU" "RoomsWriteCapacity=$ROOMS_WCU"
 
   url="$(aws_ cloudformation describe-stacks --stack-name "$STACK_NAME" \
     --query "Stacks[0].Outputs[?OutputKey=='Url'].OutputValue" --output text)"
   echo "==> Deployed: $url"
   echo "    (a newly created CloudFront distribution can take a few minutes to answer)"
+}
+
+# The DynamoDB free tier (25 RCU, 25 WCU) is shared by all provisioned tables of the account, in
+# every region. Sums the capacity of the other tables and refuses to deploy past the allowance.
+check_dynamodb_free_tier() {
+  local own others rcu=0 wcu=0 r w region table
+  own="$(aws_ cloudformation describe-stack-resource --stack-name "$STACK_NAME" --logical-resource-id RoomsTable \
+    --query StackResourceDetail.PhysicalResourceId --output text 2>/dev/null || true)"
+  for region in $(aws_ ec2 describe-regions --query 'Regions[].RegionName' --output text); do
+    for table in $("${AWS_CMD[@]}" --region "$region" dynamodb list-tables --query TableNames --output text 2>/dev/null); do
+      [[ "$region" == "$REGION" && "$table" == "$own" ]] && continue
+      read -r r w < <("${AWS_CMD[@]}" --region "$region" dynamodb describe-table --table-name "$table" \
+        --query '[Table.ProvisionedThroughput.ReadCapacityUnits, Table.ProvisionedThroughput.WriteCapacityUnits]' --output text)
+      others+="    $region/$table: $r RCU, $w WCU"$'\n'
+      rcu=$((rcu + r)); wcu=$((wcu + w))
+    done
+  done
+  echo "==> DynamoDB capacity: other tables $rcu RCU / $wcu WCU, rooms table $ROOMS_RCU RCU / $ROOMS_WCU WCU (free: 25 / 25)"
+  [[ -n "${others:-}" ]] && printf '%s' "$others"
+  if (( rcu + ROOMS_RCU > 25 || wcu + ROOMS_WCU > 25 )); then
+    echo "Stopping: that is past the free tier. Lower ROOMS_RCU / ROOMS_WCU or the other tables' capacity." >&2
+    exit 1
+  fi
 }
 
 build

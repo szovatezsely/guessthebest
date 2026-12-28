@@ -1,7 +1,14 @@
 package io.adroit.guessthebest
 
+/** What a multi-device room needs from the question pool (a fake stands in for it in tests). */
+interface QuestionSource {
+    fun meta(): Meta
+    fun drawQuestion(category: String?, difficulty: String?, exclude: Set<Int>): QuestionDto?
+    fun checkAnswer(id: Int, selectedIndex: Int): AnswerResult?
+}
+
 /** Read access to the questions table. */
-class QuestionRepository {
+class QuestionRepository : QuestionSource {
 
     /** Returns up to [count] random questions, without revealing the correct answer. */
     fun randomQuestions(count: Int): List<QuestionDto> {
@@ -41,7 +48,7 @@ class QuestionRepository {
     private val difficultyOrder = listOf("könnyű", "közepes", "nehéz")
 
     /** Topic+difficulty combos (and the raw category/difficulty lists) the client builds a board from. */
-    fun meta(): Meta {
+    override fun meta(): Meta {
         Database.connection().use { conn ->
             val combos = mutableListOf<Cell>()
             val categories = sortedSetOf<String>()
@@ -72,7 +79,7 @@ class QuestionRepository {
      * question, so a cell can always be filled even if a specific pool is exhausted. The returned
      * DTO carries the question's real category/difficulty so the client can keep the card truthful.
      */
-    fun drawQuestion(category: String?, difficulty: String?, exclude: Set<Int>): QuestionDto? {
+    override fun drawQuestion(category: String?, difficulty: String?, exclude: Set<Int>): QuestionDto? {
         // Progressively broader filters; first hit wins.
         val filters = buildList {
             if (category != null && difficulty != null) add("category = ? AND difficulty = ?" to listOf(category, difficulty))
@@ -142,7 +149,7 @@ class QuestionRepository {
     }
 
     /** Verifies a submitted answer server-side. Returns null if the question id is unknown. */
-    fun checkAnswer(id: Int, selectedIndex: Int): AnswerResult? {
+    override fun checkAnswer(id: Int, selectedIndex: Int): AnswerResult? {
         Database.connection().use { conn ->
             conn.prepareStatement("SELECT correct_index FROM questions WHERE id = ?").use { ps ->
                 ps.setInt(1, id)
